@@ -84,18 +84,25 @@ def function_limit(function):
 	return FUNCTION_LIMIT
 
 
-def find_earlier_version(function, earlier_functions):
-	"""The same function before this change: same file and signature first, then the same name anywhere the change touched, so a function moved to a new file during a split is still recognised."""
-	for earlier in earlier_functions:
-		if earlier["file"] == function["file"] and earlier["long_name"] == function["long_name"]:
-			return earlier
-	for earlier in earlier_functions:
-		if earlier["file"] == function["file"] and earlier["name"] == function["name"]:
-			return earlier
-	for earlier in earlier_functions:
-		if earlier["name"] == function["name"] and earlier["long_name"] == function["long_name"]:
-			return earlier
-	return None
+def find_earlier_version(function, current_functions, earlier_functions):
+	"""The same function before this change: same file and signature first, then the same name in the same file, then the same signature anywhere the change touched, so a function moved to a new file during a split is still recognised."""
+	for key in ("long_name", "name"):
+		earlier_matches = [earlier for earlier in earlier_functions if earlier["file"] == function["file"] and earlier[key] == function[key]]
+		if not earlier_matches:
+			continue
+		if len(earlier_matches) == 1:
+			return earlier_matches[0]
+		# Several functions in one file share the name, as every SwiftUI view's `body` does. Pair them in order while their number is unchanged, otherwise by nearest position.
+		current_matches = [current for current in current_functions if current["file"] == function["file"] and current[key] == function[key]]
+		if len(current_matches) == len(earlier_matches):
+			position = next(index for index, current in enumerate(current_matches) if current is function)
+			return earlier_matches[position]
+		return min(earlier_matches, key=lambda earlier: abs(earlier["start"] - function["start"]))
+	moved = [earlier for earlier in earlier_functions if earlier["name"] == function["name"] and earlier["long_name"] == function["long_name"]]
+	if not moved:
+		return None
+	# A moved function is most likely the one of about its own size.
+	return min(moved, key=lambda earlier: abs(earlier["code_lines"] - function["code_lines"]))
 
 
 def problems_for(function, earlier):
@@ -161,7 +168,7 @@ def main():
 			failures.append(f"{path}: {size} lines of code, up from {earlier_size}. Files over {FILE_LIMIT} can grow by {FILE_GROWTH_ALLOWANCE} at most: put the new code in its own type and file.")
 
 	for function in current_functions:
-		earlier = find_earlier_version(function, earlier_functions)
+		earlier = find_earlier_version(function, current_functions, earlier_functions)
 		for problem in problems_for(function, earlier):
 			failures.append(f"{function['file']}:{function['start']} {function['name']}: {problem}")
 
