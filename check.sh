@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
-# check.sh: fails when a change adds a copy of code that already exists in the repository, or edits one copy of a pair without the other.
+# check.sh: fails when a change adds a copy of code that already exists in the repository, or edits one copy of a pair without the other,
+# or when it makes an oversized function or file bigger (sizes.py).
 # The quality-gate GitHub action runs it in CI, and ~/bin/quality-check runs the same file on the homelab before a commit.
-# Copies that were already there and that the change leaves alone don't fail it: they're cleaned up when someone next touches them.
+# Problems that were already there and that the change leaves alone don't fail it: they're cleaned up when someone next touches them.
 
 set -euo pipefail
 
-# Settings. Each one can be set from the action's inputs or the environment; a repository's own .jscpd.json wins over these defaults.
+# Settings. Each one can be set from the action's inputs or the environment; a repository's own .jscpd.json wins over the copy check's defaults.
 jscpd_version="${JSCPD_VERSION:-5.4.4}"
+lizard_version="${LIZARD_VERSION:-1.26.2}"
 # About 8 to 10 lines of code. Shorter matches are mostly boilerplate that has no better home.
 minimum_tokens="${QUALITY_GATE_MIN_TOKENS:-70}"
 # Near-copies count too: a copy with renamed variables, or a pair where one side was edited and the other wasn't. 0.85 found the known copies in EchoFin with almost no false matches (2026-12-19).
@@ -17,6 +19,7 @@ formats="${QUALITY_GATE_FORMATS:-javascript,typescript,jsx,tsx,python,swift,kotl
 ignored="${QUALITY_GATE_IGNORE:-**/node_modules/**,**/vendor/**,**/Vendor/**,**/build/**,**/dist/**,**/Pods/**,**/.venv/**,**/venv/**,**/*.min.js,**/*.generated.*}"
 paths="${QUALITY_GATE_PATHS:-.}"
 base="${QUALITY_GATE_BASE:-}"
+gate_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # How to run jscpd: an installed copy if one is given, otherwise the pinned version through npx
 if [ -n "${JSCPD:-}" ]; then
@@ -87,18 +90,39 @@ if ! config_sets ignore; then
 	arguments+=(--ignore "$ignored")
 fi
 
+# The copy check
 echo "quality-gate: looking for new copies compared with $(git rev-parse --short "$base")"
-status=0
-"${jscpd_command[@]}" "${arguments[@]}" || status=$?
+copy_status=0
+"${jscpd_command[@]}" "${arguments[@]}" || copy_status=$?
+if [ "$copy_status" -eq 1 ]; then
+	echo
+	echo "quality-gate: this change adds copied code."
+	echo "Each \"Clone found [NEW]\" above is either a new copy of code that already exists, or a pair of copies where only one side was changed."
+	echo "Pull the shared part into one function, type or component that both places use, passing in whatever differs, and if you fixed a bug in one copy, make sure the fix reaches every place that uses it."
+	echo "Don't raise a setting or add an ignore to get past this. Copies are how fixes end up in one place and not the other."
+fi
 
-if [ "$status" -eq 1 ]; then
-	cat <<'EOF'
+# The size check needs lizard: use the given python, or make a throwaway environment with the pinned version
+python_command="${QUALITY_GATE_PYTHON:-}"
+if [ -z "$python_command" ]; then
+	environment="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/quality-gate-venv"
+	if [ ! -x "$environment/bin/python" ]; then
+		python3 -m venv "$environment"
+		"$environment/bin/pip" install --quiet "lizard==${lizard_version}"
+	fi
+	python_command="$environment/bin/python"
+fi
+echo
+echo "quality-gate: checking function and file sizes"
+size_status=0
+"$python_command" "$gate_directory/sizes.py" "$base" || size_status=$?
 
-quality-gate: this change adds copied code.
-Each "Clone found [NEW]" above is either a new copy of code that already exists, or a pair of copies where only one side was changed.
-Pull the shared part into one function, type or component that both places use, passing in whatever differs, and if you fixed a bug in one copy, make sure the fix reaches every place that uses it.
-Don't raise a setting or add an ignore to get past this. Copies are how fixes end up in one place and not the other.
-EOF
+# Anything other than a pass (0) or a found problem (1) means a check itself broke, and that's reported as is
+for status in "$copy_status" "$size_status"; do
+	if [ "$status" -gt 1 ]; then
+		exit "$status"
+	fi
+done
+if [ "$copy_status" -ne 0 ] || [ "$size_status" -ne 0 ]; then
 	exit 1
 fi
-exit "$status"

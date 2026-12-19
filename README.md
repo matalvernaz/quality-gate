@@ -1,10 +1,15 @@
 # quality-gate
 
-A CI check shared by Matt's repositories. It fails when a change adds a copy of code that already exists, or edits one copy of a pair without the other.
+A CI check shared by Matt's repositories. It fails a change that:
+
+- adds a copy of code that already exists, or edits one copy of a pair without the other
+- makes a function or file that's already too big even bigger, or adds a new one that's too big
 
 It exists because copies drift. A fix lands in one copy and not the other, and the two places quietly start behaving differently. EchoFin's review in December 2026 found ten real bugs that came from exactly that. Copies that were already in a repository don't fail the check. They fail it once someone edits one of them, which is when they should be merged.
 
-Under the hood it's [jscpd](https://github.com/kucherenko/jscpd) 5 comparing the change with the commit it builds on (`--baseline-from-ref`, `--fail-on-new-clones`). Near-copies are matched by syntax tree (`--similarity`), so renamed variables and one-sided edits still count.
+Oversized code gets the same treatment: a function or file that's already over a limit doesn't fail the check until a change makes it bigger. That's the moment the new code should go into its own function or type instead.
+
+Under the hood, the copy check is [jscpd](https://github.com/kucherenko/jscpd) 5 comparing the change with the commit it builds on (`--baseline-from-ref`, `--fail-on-new-clones`). Near-copies are matched by syntax tree (`--similarity`), so renamed variables and one-sided edits still count. The size check is `sizes.py` using [lizard](https://github.com/terryyin/lizard), which counts lines of code without comments or blank lines, so well-commented code isn't penalised.
 
 ## Use it in a repository
 
@@ -30,7 +35,20 @@ Each `Clone found ... [NEW]` names two places. Either one of them is new, or one
 
 Don't raise a setting, add an ignore, or skip the check to get a change through.
 
-## Settings
+## Size limits
+
+These are set at the top of `sizes.py`. All of them count lines of code, not comments.
+
+- A function: 60 lines. A SwiftUI `body`: 80 lines.
+- A file: 400 lines. A file that's already over can still grow by 10 lines in one change, so a small bug fix doesn't have to wait for a split.
+- Decision points in one function: 15.
+- Parameters: 6.
+
+A function moved to another file unchanged, during a split, is recognised by its name and isn't counted as new.
+
+The limits apply to every repository alike, and there's no per-repository override. A limit that needs raising for one project is a sign the code needs splitting.
+
+## Copy check settings
 
 The defaults live at the top of `check.sh`:
 
