@@ -8,24 +8,7 @@ Under the hood it's [jscpd](https://github.com/kucherenko/jscpd) 5 comparing the
 
 ## Use it in a repository
 
-Add `.github/workflows/copy-check.yml`:
-
-```yaml
-name: Copy check
-
-on:
-  push:
-  pull_request:
-
-jobs:
-  copy-check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: matalvernaz/quality-gate@v1
-```
+Copy `templates/copy-check.yml` to `.github/workflows/copy-check.yml`. It runs on pushes to `main` or `master` and on pull requests.
 
 `fetch-depth: 0` is required, because the check needs the earlier commit to compare with.
 
