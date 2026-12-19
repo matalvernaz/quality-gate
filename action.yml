@@ -1,0 +1,21 @@
+name: Copy check
+description: Fails when a change adds a copy of code that already exists in the repository, or edits one copy of a pair without the other.
+
+inputs:
+  paths:
+    description: Space-separated paths to scan, relative to the repository root.
+    default: "."
+  base:
+    description: Commit or ref whose code counts as already there. Empty picks it from the event (the pull request's target branch, or the commit before a push).
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Look for new copied code
+      shell: bash
+      env:
+        QUALITY_GATE_PATHS: ${{ inputs.paths }}
+        QUALITY_GATE_BASE: ${{ inputs.base }}
+        GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+      run: '"$GITHUB_ACTION_PATH/check.sh"'
