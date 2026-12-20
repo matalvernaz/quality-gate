@@ -5,6 +5,7 @@ Functions and files that were already too big don't fail the check by being ther
 """
 
 import argparse
+import difflib
 import os
 import subprocess
 import sys
@@ -64,6 +65,8 @@ def measure(paths, labels):
 		label = labels.get(path, path)
 		information = lizard.analyze_file(path)
 		file_sizes[label] = information.nloc
+		with open(path, errors="replace") as handle:
+			source_lines = handle.read().splitlines()
 		for function in information.function_list:
 			functions.append({
 				"file": label,
@@ -73,6 +76,8 @@ def measure(paths, labels):
 				"code_lines": function.nloc,
 				"complexity": function.cyclomatic_complexity,
 				"parameters": function.parameter_count,
+				# Its text without indentation, to tell apart functions that share a name when lines have moved
+				"text": [line.strip() for line in source_lines[function.start_line - 1:function.end_line]],
 			})
 	return functions, file_sizes
 
@@ -84,6 +89,11 @@ def function_limit(function):
 	return FUNCTION_LIMIT
 
 
+def text_likeness(earlier, current):
+	"""How alike two functions' text is, from 0 (nothing shared) to 1 (the same lines)."""
+	return difflib.SequenceMatcher(None, earlier["text"], current["text"], autojunk=False).ratio()
+
+
 def find_earlier_version(function, current_functions, earlier_functions):
 	"""The same function before this change: same file and signature first, then the same name in the same file, then the same signature anywhere the change touched, so a function moved to a new file during a split is still recognised."""
 	for key in ("long_name", "name"):
@@ -92,12 +102,13 @@ def find_earlier_version(function, current_functions, earlier_functions):
 			continue
 		if len(earlier_matches) == 1:
 			return earlier_matches[0]
-		# Several functions in one file share the name, as every SwiftUI view's `body` does. Pair them in order while their number is unchanged, otherwise by nearest position.
+		# Several functions in one file share the name, as every SwiftUI view's `body` does. Pair them in order while their number is unchanged.
 		current_matches = [current for current in current_functions if current["file"] == function["file"] and current[key] == function[key]]
 		if len(current_matches) == len(earlier_matches):
 			position = next(index for index, current in enumerate(current_matches) if current is function)
 			return earlier_matches[position]
-		return min(earlier_matches, key=lambda earlier: abs(earlier["start"] - function["start"]))
+		# Otherwise one was added or moved out, and the lines around it shifted, so position says little: pair with the one whose text is most alike.
+		return max(earlier_matches, key=lambda earlier: (text_likeness(earlier, function), -abs(earlier["start"] - function["start"])))
 	moved = [earlier for earlier in earlier_functions if earlier["name"] == function["name"] and earlier["long_name"] == function["long_name"]]
 	if not moved:
 		return None
