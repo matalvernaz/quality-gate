@@ -17,7 +17,7 @@ Copy `templates/copy-check.yml` to `.github/workflows/copy-check.yml`. It runs o
 
 `fetch-depth: 0` is required, because the check needs the earlier commit to compare with.
 
-Every repository of Matt's can use it even though this one is private, because its Actions access is set to "repositories owned by matalvernaz".
+This repository has to stay public. GitHub doesn't let a public repository use an action from a private one, whatever the action's access setting says, so making it private breaks the check in every public repository that calls it.
 
 ## Run it before committing
 
