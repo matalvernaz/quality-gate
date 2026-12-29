@@ -67,6 +67,43 @@ A repository can set any of these in its own `.jscpd.json`. A key set there wins
 
 Setting `ignore` replaces the default ignore list, so include the default entries you still want.
 
+## wait-for-runner
+
+A second shared action, in its own folder, for a workflow with a machine of its own to fall back on. GitHub sometimes has no Mac to give. It leaves the job queued for 15 minutes or more, then ends it and fails the run, and `continue-on-error` doesn't prevent that. This action watches the job and says whether a machine took it, so a backup can take over first:
+
+```yaml
+build-mac:
+  runs-on: macos-latest
+  concurrency: { group: "mac-build-${{ github.run_id }}", cancel-in-progress: true }
+  steps: &mac_steps
+    ...
+
+wait-for-mac:
+  runs-on: ubuntu-latest
+  permissions: { actions: read }
+  outputs:
+    found: ${{ steps.wait.outputs.found }}
+  steps:
+    - uses: matalvernaz/quality-gate/wait-for-runner@v1
+      id: wait
+      with: { job: build-mac }
+
+build-mac-backup:
+  needs: wait-for-mac
+  if: ${{ needs.wait-for-mac.outputs.found == 'false' }}
+  runs-on: [self-hosted, macOS, ARM64]
+  concurrency: { group: "mac-build-${{ github.run_id }}", cancel-in-progress: true }
+  steps: *mac_steps
+```
+
+- Both builds are in one concurrency group, so the backup cancels the first job as it starts. The two never build at the same time.
+- A run where the backup took over ends as "cancelled", even though everything in it worked. GitHub sends no failure notice for that.
+- A build that breaks on GitHub's machine fails the run and isn't tried again on the backup, which could hide a fault that shows on only one of them.
+- If `build-mac` waits for other jobs, give `wait-for-mac` the same `needs`. Then both are skipped together when one of those fails, and so is the backup.
+- It waits 11 minutes unless told otherwise (`minutes`).
+
+Its tests run with `python3 -m unittest discover wait-for-runner`.
+
 ## Versions
 
 `v1` is a moving tag on the latest compatible release. jscpd itself is pinned in `check.sh`, as `JSCPD_VERSION`.

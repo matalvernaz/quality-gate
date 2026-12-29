@@ -1,0 +1,27 @@
+name: Wait for a runner
+description: Waits for GitHub to give another job of this run a machine, and says whether it did, so a backup job can take over when it didn't.
+
+inputs:
+  job:
+    description: The job to watch, by the name the run shows for it.
+    required: true
+  minutes:
+    description: How long to give GitHub. It tries about every five minutes and gives up at fifteen, which fails the run, so the backup has to take over before that. Eleven gives it three tries.
+    default: "11"
+
+outputs:
+  found:
+    description: "true when a machine took the job, false when none did."
+    value: ${{ steps.wait.outputs.found }}
+
+runs:
+  using: composite
+  steps:
+    - name: Wait for a machine to take the job
+      id: wait
+      shell: bash
+      env:
+        WATCHED_JOB: ${{ inputs.job }}
+        PATIENCE_MINUTES: ${{ inputs.minutes }}
+        GH_TOKEN: ${{ github.token }}
+      run: python3 "$GITHUB_ACTION_PATH/wait_for_runner.py"
