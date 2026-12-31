@@ -9,6 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  copy-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover tests
+
   wait-for-runner:
     runs-on: ubuntu-latest
     timeout-minutes: 5

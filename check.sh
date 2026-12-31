@@ -17,6 +17,24 @@ similarity="${QUALITY_GATE_SIMILARITY:-0.85}"
 formats="${QUALITY_GATE_FORMATS:-javascript,typescript,jsx,tsx,python,swift,kotlin,java,c,cpp,c-header,cpp-header,csharp,objectivec,go,rust,php,ruby,lua,dart,bash,powershell,css,scss,less,vue,svelte,sql}"
 # jscpd also skips everything in .gitignore.
 ignored="${QUALITY_GATE_IGNORE:-**/node_modules/**,**/vendor/**,**/Vendor/**,**/build/**,**/dist/**,**/Pods/**,**/.venv/**,**/venv/**,**/*.min.js,**/*.generated.*}"
+# Import and package lines aren't copied code: two files that use the same things have to name the same things, and there's nothing to pull out and share. jscpd leaves out whatever these match.
+# One pattern per way of writing an import. jscpd splits the list at commas, so a comma inside a pattern is written \x2c.
+import_patterns=(
+	# Kotlin, Java, Swift, Dart, Python's "import x", Go's single imports and one-line JavaScript imports, with any attribute in front (Swift's @testable)
+	'(?m)^[ \t]*(@\w+(\([^)]*\))?[ \t]+)*(import|package)[ \t][^({\n]*$'
+	# JavaScript and TypeScript imports with a list in braces, on one line or several
+	"(?m)^[ \\t]*import\\s+[\\w\$*\\s{}\\x2c]*\\bfrom\\s*['\"][^'\"\\n]*['\"];?"
+	# Python's "from x import y", with or without brackets over several lines
+	'(?m)^[ \t]*from[ \t]+[\w.]+[ \t]+import[ \t]*(\([^)]*\)|[^(\n]*$)'
+	# Go's bracketed list of imports
+	'(?m)^import[ \t]*\([^)]*\)'
+	# C, C++ and Objective-C
+	'(?m)^[ \t]*#[ \t]*(include|import)\b.*$'
+	# C#. "using var file = ..." is code, not an import, and doesn't match.
+	'(?m)^[ \t]*(global[ \t]+)?using[ \t]+(static[ \t]+)?[\w.]+[ \t]*(=[ \t]*[\w.<>]+[ \t]*)?;'
+	# Rust and PHP
+	'(?m)^[ \t]*(pub(\([^)]*\))?[ \t]+)?use[ \t]+[\w:\\*\s{}\x2c]*;'
+)
 paths="${QUALITY_GATE_PATHS:-.}"
 base="${QUALITY_GATE_BASE:-}"
 gate_directory="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,6 +106,9 @@ if ! config_sets format; then
 fi
 if ! config_sets ignore; then
 	arguments+=(--ignore "$ignored")
+fi
+if ! config_sets ignorePattern; then
+	arguments+=(--ignore-pattern "$(IFS=,; echo "${import_patterns[*]}")")
 fi
 
 # The copy check

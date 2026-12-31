@@ -55,6 +55,7 @@ The defaults live at the top of `check.sh`:
 - About 70 tokens minimum, roughly 8 to 10 lines.
 - 0.85 similarity for near-copies.
 - Programming languages only.
+- Import and package lines don't count. Two files that use the same things have to name the same things, and there's nothing to share. This covers `import`, `from ... import`, `#include`, `using` and `use`, on one line or several. `require(...)` and re-exports still count, because they're ordinary code.
 - Vendored and build folders are ignored. Everything in `.gitignore` is skipped too.
 
 A repository can set any of these in its own `.jscpd.json`. A key set there wins over the default. Only do that for code that really isn't yours to merge, like generated sources or vendored copies:
@@ -103,6 +104,10 @@ build-mac-backup:
 - It waits 11 minutes unless told otherwise (`minutes`).
 
 Its tests run with `python3 -m unittest discover wait-for-runner`.
+
+## Tests
+
+`python3 -m unittest discover tests` runs the real copy check on small throwaway repositories. It takes about a minute.
 
 ## Versions
 
